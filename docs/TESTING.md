@@ -11,7 +11,7 @@ Dự án kết hợp 3 tầng kiểm thử:
 ## 2. Danh Sách & Kết Quả Thực Tế 22 Automated Tests (xUnit)
 
 **Lệnh thực thi thực tế:** `dotnet test EscapeTogether.sln --verbosity minimal`
-**Kết quả ghi nhận:** **`Passed: 22 | Failed: 0 | Skipped: 0 | Total: 22 | Duration: 3 s`** (0 Warnings, 0 Errors).
+**Kết quả ghi nhận:** **`Passed: 27 | Failed: 0 | Skipped: 0 | Total: 27 | Duration: 7 s`** (0 Warnings, 0 Errors) — gồm **22 test bản LAN Raw TCP** và **5 test bản Internet WebSocket/HTTPS**.
 
 | Tệp kiểm thử | Tên bài kiểm thử | Kịch bản xác minh | Kết quả |
 |---|---|---|---|
@@ -35,6 +35,11 @@ Dự án kết hợp 3 tầng kiểm thử:
 | `SecurityAndEdgeCaseTests.cs` | `InputValidation_RejectsInvalidUsernamePasswordAndOversizedChat` | Từ chối username ngắn/ký tự lạ, mật khẩu ngắn, chat > 300 ký tự | **Passed** |
 | `SecurityAndEdgeCaseTests.cs` | `WrongRoleSubmission_AndProgressive3LevelHints_AreEnforcedByServer` | Operator không thể giải hộ P1 dù biết đáp án; gợi ý 1→2→3 không đếm trùng và không tự giải | **Passed** |
 | `SecurityAndEdgeCaseTests.cs` | `RateLimiter_RejectsExcessiveBurstWithoutCrashingServer` | Gửi burst vượt ngưỡng trả mã `RATE_LIMITED` an toàn | **Passed** |
+| `InternetWebSocketTests.cs` | `HealthEndpoint_ReturnsOkJsonForCloudPaaSProbes` | Kiểm tra `GET /health` trả HTTP 200 JSON cho Render / Railway / Fly.io | **Passed** |
+| `InternetWebSocketTests.cs` | `InternetWebSocket_FullAuthLobbyChatAndCrossRoomUnlock_WorksCleanly` | Auth, Lobby, Chat, Ping/Pong, Puzzle 1 & mở khóa liên phòng qua WebSocket thật | **Passed** |
+| `InternetWebSocketTests.cs` | `InternetWebSocket_ReconnectWithinGracePeriod_ResumesActiveMatchSeamlessly` | Rớt WebSocket giữa trận → giữ chỗ → `ResumeSessionRequest` tiếp tục chơi liền mạch | **Passed** |
+| `InternetWebSocketTests.cs` | `InternetWebSocket_GracePeriodExpires_AbortsMatchSafelyAndPersistsOnce` | Quá thời gian grace period → tự hủy `Aborted` và lưu SQLite đúng 1 lần | **Passed** |
+| `InternetWebSocketTests.cs` | `InternetWebSocket_OversizedFrameOver64KB_DoesNotCrashHealthyClients` | Khung WebSocket > 64 KB bị chặn an toàn, không ảnh hưởng Client khác | **Passed** |
 
 ---
 

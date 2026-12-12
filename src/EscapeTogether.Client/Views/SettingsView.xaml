@@ -5,12 +5,42 @@
         <Image Source="{Binding Converter={StaticResource AssetImg}, ConverterParameter=menu_bg.jpg}" Stretch="UniformToFill" Opacity="0.25" />
         <Rectangle Fill="#CC0D1117" />
 
-        <Border Style="{StaticResource LabCard}" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Border Style="{StaticResource LabCard}" Width="580" HorizontalAlignment="Center" VerticalAlignment="Center">
             <StackPanel>
-                <TextBlock Text="⚙ CÀI ĐẶT HỆ THỐNG" FontSize="22" FontWeight="Bold" Margin="0,0,0,18" HorizontalAlignment="Center" />
+                <TextBlock Text="⚙ CÀI ĐẶT HỆ THỐNG" FontSize="22" FontWeight="Bold" Margin="0,0,0,16" HorizontalAlignment="Center" />
 
-                <TextBlock Text="KẾT NỐI MẠNG TCP (LOCAL / LAN)" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,8" />
-                <Grid Margin="0,0,0,16">
+                <TextBlock Text="CHẾ ĐỘ KẾT NỐI MẠNG (2 PHIÊN BẢN)" FontSize="12" FontWeight="Bold"
+                           Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,8" />
+
+                <!-- Mode Selector -->
+                <Grid Margin="0,0,0,14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Background="#0C1118" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                        <RadioButton GroupName="ConnMode" IsChecked="{Binding SettingsUseLanMode}"
+                                     Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13">
+                            <StackPanel>
+                                <TextBlock Text="LAN / Local (Raw TCP)" FontWeight="Bold" />
+                                <TextBlock Text="Bản NT106 gốc • TCP Socket 5500" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                            </StackPanel>
+                        </RadioButton>
+                    </Border>
+                    <Border Grid.Column="2" Background="#0C1118" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                        <RadioButton GroupName="ConnMode" IsChecked="{Binding SettingsUseInternetMode}"
+                                     Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13">
+                            <StackPanel>
+                                <TextBlock Text="Internet (WebSocket WSS)" FontWeight="Bold" Foreground="{StaticResource AccentCyanBrush}" />
+                                <TextBlock Text="Render / Railway / Fly.io • Tự Reconnect" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                            </StackPanel>
+                        </RadioButton>
+                    </Border>
+                </Grid>
+
+                <!-- LAN Raw TCP Settings -->
+                <Grid Margin="0,0,0,16" Visibility="{Binding SettingsUseLanMode, Converter={StaticResource BoolToVis}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="2*" />
                         <ColumnDefinition Width="12" />
@@ -26,22 +56,30 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- Internet WebSocket Settings -->
+                <StackPanel Margin="0,0,0,16" Visibility="{Binding SettingsUseInternetMode, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Địa chỉ máy chủ Internet (WSS / HTTPS / WS)" FontSize="12.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,5" />
+                    <TextBox Style="{StaticResource LabTextBox}" Text="{Binding SettingsInternetUrl, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="Ví dụ Cloud: wss://escape-together-internet.onrender.com/ws  |  Thử cục bộ: ws://127.0.0.1:8080/ws"
+                               FontSize="11.5" Foreground="{StaticResource AccentCyanBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+
                 <TextBlock Text="ÂM THANH &amp; HIỂN THỊ" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,10" />
 
                 <DockPanel Margin="0,0,0,10">
-                    <TextBlock DockPanel.Dock="Left" Text="Nhạc nền (Ambience)" Width="160" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Left" Text="Nhạc nền (Ambience)" Width="165" VerticalAlignment="Center" />
                     <Slider Minimum="0" Maximum="1" Value="{Binding SettingsMusicVolume}" TickFrequency="0.05" IsSnapToTickEnabled="True" />
                 </DockPanel>
 
                 <DockPanel Margin="0,0,0,14">
-                    <TextBlock DockPanel.Dock="Left" Text="Hiệu ứng âm thanh (SFX)" Width="160" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Left" Text="Hiệu ứng âm thanh (SFX)" Width="165" VerticalAlignment="Center" />
                     <Slider Minimum="0" Maximum="1" Value="{Binding SettingsSfxVolume}" TickFrequency="0.05" IsSnapToTickEnabled="True" />
                 </DockPanel>
 
                 <CheckBox Content="Tắt toàn bộ âm thanh (Mute)" IsChecked="{Binding SettingsIsMuted}"
                           Foreground="{StaticResource PrimaryTextBrush}" FontSize="13.5" Margin="0,0,0,10" />
                 <CheckBox Content="Chế độ Toàn màn hình (Fullscreen)" IsChecked="{Binding SettingsIsFullscreen}"
-                          Foreground="{StaticResource PrimaryTextBrush}" FontSize="13.5" Margin="0,0,0,22" />
+                          Foreground="{StaticResource PrimaryTextBrush}" FontSize="13.5" Margin="0,0,0,20" />
 
                 <Grid>
                     <Grid.ColumnDefinitions>

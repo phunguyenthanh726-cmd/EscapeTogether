@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using EscapeTogether.Server.Configuration;
 using EscapeTogether.Server.Data;
 using EscapeTogether.Server.Data.Entities;
@@ -24,6 +25,7 @@ public sealed class MessageRouter
     private readonly ServerOptions _options;
     private readonly ServerLogger _logger;
     private readonly ConcurrentDictionary<int, string> _activeUserConnections = new();
+    private readonly ConcurrentDictionary<string, PendingReconnectSession> _pendingReconnects = new();
     private readonly Func<GameRoom, Task> _startRoomTimerCallback;
 
     public MessageRouter(
@@ -43,7 +45,7 @@ public sealed class MessageRouter
     }
 
     public async Task HandleMessageAsync(
-        ClientConnection connection,
+        IClientConnection connection,
         MessageEnvelope envelope,
         CancellationToken cancellationToken)
     {
@@ -67,6 +69,10 @@ public sealed class MessageRouter
 
             case MessageTypes.LoginRequest:
                 await HandleLoginAsync(connection, envelope, cancellationToken).ConfigureAwait(false);
+                break;
+
+            case MessageTypes.ResumeSessionRequest:
+                await HandleResumeSessionAsync(connection, envelope, cancellationToken).ConfigureAwait(false);
                 break;
 
             case MessageTypes.LogoutRequest:
@@ -140,10 +146,11 @@ public sealed class MessageRouter
         }
     }
 
-    public async Task HandleDisconnectAsync(ClientConnection connection)
+    public async Task HandleDisconnectAsync(IClientConnection connection)
     {
         int? userId = connection.UserId;
         string? username = connection.Username;
+        string? sessionToken = connection.SessionToken;
         string? roomCode = connection.CurrentRoomCode;
 
         if (userId.HasValue)
@@ -153,6 +160,14 @@ public sealed class MessageRouter
 
         if (!string.IsNullOrEmpty(roomCode) && userId.HasValue)
         {
+            if (_options.DisconnectGraceSeconds > 0 &&
+                !string.IsNullOrEmpty(sessionToken) &&
+                await TryStartReconnectGraceAsync(roomCode, userId.Value, username ?? "Player", sessionToken).ConfigureAwait(false))
+            {
+                connection.ClearAuthentication();
+                return;
+            }
+
             await RemovePlayerFromRoomAsync(connection, roomCode, userId.Value, username ?? "Player", isDisconnect: true)
                 .ConfigureAwait(false);
         }
@@ -160,10 +175,90 @@ public sealed class MessageRouter
         connection.ClearAuthentication();
     }
 
+    private async Task<bool> TryStartReconnectGraceAsync(string roomCode, int userId, string username, string sessionToken)
+    {
+        GameRoom? room = _roomManager.GetRoom(roomCode);
+        if (room is null)
+        {
+            return false;
+        }
+
+        int graceSeconds = _options.DisconnectGraceSeconds;
+        List<IClientConnection> partnerPeers = [];
+        CancellationTokenSource? graceCts = null;
+
+        lock (room.SyncRoot)
+        {
+            if (room.State != RoomState.Playing || room.Engine is null)
+            {
+                return false;
+            }
+
+            RoomPlayer? player = room.FindPlayer(userId);
+            if (player is null)
+            {
+                return false;
+            }
+
+            player.IsConnected = false;
+            graceCts = new CancellationTokenSource();
+            partnerPeers = GetConnectedPeersLocked(room);
+        }
+
+        var pending = new PendingReconnectSession(userId, username, roomCode, sessionToken, graceCts);
+        _pendingReconnects[sessionToken] = pending;
+
+        _logger.Warn("RECONNECT", $"User '{username}' disconnected during match in room {roomCode}. Holding slot for {graceSeconds}s.");
+
+        if (partnerPeers.Count > 0)
+        {
+            var discEvent = new PlayerDisconnectedEvent
+            {
+                RoomCode = roomCode,
+                Username = username,
+                Message = $"{username} tạm mất kết nối! Đang chờ kết nối lại trong {graceSeconds} giây...",
+                MatchAborted = false,
+                ReconnectGraceSeconds = graceSeconds
+            };
+            MessageEnvelope discMsg = MessageEnvelope.Create(MessageTypes.PlayerDisconnected, discEvent);
+            foreach (IClientConnection peer in partnerPeers)
+            {
+                await peer.SendAsync(discMsg).ConfigureAwait(false);
+            }
+
+            await BroadcastSystemChatAsync(partnerPeers, discEvent.Message, CancellationToken.None).ConfigureAwait(false);
+            await BroadcastRoleGameSnapshotsAsync(room, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(graceSeconds), graceCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            finally
+            {
+                graceCts.Dispose();
+            }
+
+            if (_pendingReconnects.TryRemove(sessionToken, out _))
+            {
+                _logger.Warn("RECONNECT", $"Reconnect grace expired for '{username}' in room {roomCode}. Aborting match safely.");
+                await RemovePlayerFromRoomAsync(null, roomCode, userId, username, isDisconnect: true).ConfigureAwait(false);
+            }
+        });
+
+        return true;
+    }
+
     public async Task HandleRoomTimeoutAsync(GameRoom room)
     {
         GameEndedEvent? endedEvent = null;
-        List<(ClientConnection Conn, PlayerRole Role, bool PartnerConnected)> recipients = [];
+        List<(IClientConnection Conn, PlayerRole Role, bool PartnerConnected)> recipients = [];
         MatchPersistencePayload? matchToSave = null;
 
         lock (room.SyncRoot)
@@ -200,7 +295,7 @@ public sealed class MessageRouter
         if (endedEvent is not null)
         {
             MessageEnvelope endMsg = MessageEnvelope.Create(MessageTypes.GameEnded, endedEvent);
-            foreach ((ClientConnection conn, PlayerRole role, bool partnerConn) in recipients)
+            foreach ((IClientConnection conn, PlayerRole role, bool partnerConn) in recipients)
             {
                 await conn.SendAsync(endMsg).ConfigureAwait(false);
                 await SendRoleSnapshotAsync(room, conn, role, partnerConn).ConfigureAwait(false);
@@ -212,7 +307,7 @@ public sealed class MessageRouter
 
     // ==================== AUTH & HISTORY ====================
 
-    private async Task HandleRegisterAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleRegisterAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         RegisterRequest? req = envelope.DeserializePayload<RegisterRequest>();
         if (req is null)
@@ -259,7 +354,7 @@ public sealed class MessageRouter
             }, envelope.RequestId, ct);
     }
 
-    private async Task HandleLoginAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleLoginAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (conn.IsAuthenticated)
         {
@@ -291,7 +386,8 @@ public sealed class MessageRouter
             return;
         }
 
-        conn.SetAuthenticated(user.Id, user.Username);
+        string sessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        conn.SetAuthenticated(user.Id, user.Username, sessionToken);
         _logger.Info("AUTH", $"User '{user.Username}' logged in from {conn.RemoteEndPoint}.");
 
         await SendResponseAsync(conn, MessageTypes.LoginResponse,
@@ -300,11 +396,100 @@ public sealed class MessageRouter
                 Success = true,
                 Message = "Đăng nhập thành công.",
                 UserId = user.Id,
-                Username = user.Username
+                Username = user.Username,
+                SessionToken = sessionToken
             }, envelope.RequestId, ct);
     }
 
-    private async Task HandleLogoutAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleResumeSessionAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    {
+        if (conn.IsAuthenticated)
+        {
+            await SendResponseAsync(conn, MessageTypes.ResumeSessionResponse,
+                new ResumeSessionResponse { Success = false, Message = "Kết nối này đã được xác thực." }, envelope.RequestId, ct);
+            return;
+        }
+
+        ResumeSessionRequest? req = envelope.DeserializePayload<ResumeSessionRequest>();
+        if (req is null || string.IsNullOrWhiteSpace(req.SessionToken))
+        {
+            await SendResponseAsync(conn, MessageTypes.ResumeSessionResponse,
+                new ResumeSessionResponse { Success = false, Message = "Thiếu mã phiên kết nối lại." }, envelope.RequestId, ct);
+            return;
+        }
+
+        if (!_pendingReconnects.TryRemove(req.SessionToken.Trim(), out PendingReconnectSession? pending))
+        {
+            await SendResponseAsync(conn, MessageTypes.ResumeSessionResponse,
+                new ResumeSessionResponse { Success = false, Message = "Phiên kết nối lại không tồn tại hoặc đã hết hạn." }, envelope.RequestId, ct);
+            return;
+        }
+
+        try { pending.GraceCts.Cancel(); } catch { }
+
+        GameRoom? room = _roomManager.GetRoom(pending.RoomCode);
+        if (room is null)
+        {
+            await SendResponseAsync(conn, MessageTypes.ResumeSessionResponse,
+                new ResumeSessionResponse { Success = false, Message = "Phòng chơi không còn tồn tại." }, envelope.RequestId, ct);
+            return;
+        }
+
+        if (!_activeUserConnections.TryAdd(pending.UserId, conn.ConnectionId))
+        {
+            await SendResponseAsync(conn, MessageTypes.ResumeSessionResponse,
+                new ResumeSessionResponse { Success = false, Message = "Tài khoản này đang hoạt động ở phiên khác." }, envelope.RequestId, ct);
+            return;
+        }
+
+        RoomSnapshotDto? roomSnap = null;
+        GameStateSnapshotDto? gameSnap = null;
+        List<IClientConnection> peers = [];
+        bool attached = false;
+
+        lock (room.SyncRoot)
+        {
+            RoomPlayer? player = room.FindPlayer(pending.UserId);
+            if (player is not null && room.Engine is not null && room.State == RoomState.Playing)
+            {
+                player.Connection = conn;
+                player.IsConnected = true;
+                conn.SetAuthenticated(pending.UserId, pending.Username, pending.SessionToken);
+                conn.CurrentRoomCode = room.RoomCode;
+
+                bool partnerConn = room.Players.Any(p => p.UserId != pending.UserId && p.IsConnected);
+                roomSnap = room.BuildLobbySnapshot();
+                gameSnap = room.Engine.BuildSnapshotFor(player.Role, partnerConn);
+                peers = GetConnectedPeersLocked(room);
+                attached = true;
+            }
+        }
+
+        if (!attached)
+        {
+            _activeUserConnections.TryRemove(new KeyValuePair<int, string>(pending.UserId, conn.ConnectionId));
+            await SendResponseAsync(conn, MessageTypes.ResumeSessionResponse,
+                new ResumeSessionResponse { Success = false, Message = "Trận đấu đã kết thúc trước khi kết nối lại." }, envelope.RequestId, ct);
+            return;
+        }
+
+        _logger.Success("RECONNECT", $"User '{pending.Username}' resumed match in room {room.RoomCode}.");
+        await SendResponseAsync(conn, MessageTypes.ResumeSessionResponse, new ResumeSessionResponse
+        {
+            Success = true,
+            Message = "Đã khôi phục phiên chơi thành công!",
+            UserId = pending.UserId,
+            Username = pending.Username,
+            Room = roomSnap,
+            GameState = gameSnap
+        }, envelope.RequestId, ct);
+
+        await BroadcastNotificationAsync(peers, "Success", $"{pending.Username} đã kết nối lại phòng {room.RoomCode}!", ct).ConfigureAwait(false);
+        await BroadcastSystemChatAsync(peers, $"{pending.Username} đã kết nối lại thành công!", ct).ConfigureAwait(false);
+        await BroadcastRoleGameSnapshotsAsync(room, ct).ConfigureAwait(false);
+    }
+
+    private async Task HandleLogoutAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!conn.IsAuthenticated || conn.UserId is null)
         {
@@ -330,7 +515,7 @@ public sealed class MessageRouter
             new LogoutResponse { Success = true, Message = "Đã đăng xuất." }, envelope.RequestId, ct);
     }
 
-    private async Task HandleGetMatchHistoryAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleGetMatchHistoryAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!await EnsureAuthenticatedAsync(conn, envelope.RequestId, ct).ConfigureAwait(false))
         {
@@ -355,7 +540,7 @@ public sealed class MessageRouter
 
     // ==================== LOBBY & CHAT ====================
 
-    private async Task HandleCreateRoomAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleCreateRoomAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!await EnsureAuthenticatedAsync(conn, envelope.RequestId, ct).ConfigureAwait(false))
         {
@@ -381,7 +566,7 @@ public sealed class MessageRouter
             new CreateRoomResponse { Success = true, Message = "Tạo phòng thành công.", Room = snapshot }, envelope.RequestId, ct);
     }
 
-    private async Task HandleJoinRoomAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleJoinRoomAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!await EnsureAuthenticatedAsync(conn, envelope.RequestId, ct).ConfigureAwait(false))
         {
@@ -406,7 +591,7 @@ public sealed class MessageRouter
         }
 
         RoomSnapshotDto snapshot;
-        List<ClientConnection> peers;
+        List<IClientConnection> peers;
         lock (room.SyncRoot)
         {
             snapshot = room.BuildLobbySnapshot();
@@ -421,7 +606,7 @@ public sealed class MessageRouter
         await BroadcastSystemChatAsync(peers, $"{conn.Username} đã tham gia phòng {room.RoomCode}.", ct).ConfigureAwait(false);
     }
 
-    private async Task HandleLeaveRoomAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleLeaveRoomAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!await EnsureAuthenticatedAsync(conn, envelope.RequestId, ct).ConfigureAwait(false))
         {
@@ -441,7 +626,7 @@ public sealed class MessageRouter
             new LeaveRoomResponse { Success = true, Message = "Đã rời khỏi phòng." }, envelope.RequestId, ct);
     }
 
-    private async Task HandleSetReadyAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleSetReadyAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!await EnsureAuthenticatedAsync(conn, envelope.RequestId, ct).ConfigureAwait(false))
         {
@@ -460,7 +645,7 @@ public sealed class MessageRouter
         bool desiredReady = req?.IsReady ?? false;
 
         RoomSnapshotDto? snapshot = null;
-        List<ClientConnection> peers = [];
+        List<IClientConnection> peers = [];
         string? errorMsg = null;
 
         lock (room.SyncRoot)
@@ -498,7 +683,7 @@ public sealed class MessageRouter
         await BroadcastRoomSnapshotAsync(peers, snapshot, ct).ConfigureAwait(false);
     }
 
-    private async Task HandleStartGameAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleStartGameAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!await EnsureAuthenticatedAsync(conn, envelope.RequestId, ct).ConfigureAwait(false))
         {
@@ -514,8 +699,8 @@ public sealed class MessageRouter
         }
 
         string? failureReason = null;
-        List<(ClientConnection Conn, GameStateSnapshotDto Snapshot)> initialSnapshots = [];
-        List<ClientConnection> peers = [];
+        List<(IClientConnection Conn, GameStateSnapshotDto Snapshot)> initialSnapshots = [];
+        List<IClientConnection> peers = [];
         RoomSnapshotDto? roomSnapshot = null;
 
         lock (room.SyncRoot)
@@ -580,7 +765,7 @@ public sealed class MessageRouter
         }
 
         // Send role-filtered GameStarted payload to each player (strict clue & object isolation).
-        foreach ((ClientConnection targetConn, GameStateSnapshotDto snapshot) in initialSnapshots)
+        foreach ((IClientConnection targetConn, GameStateSnapshotDto snapshot) in initialSnapshots)
         {
             await targetConn.SendAsync(MessageEnvelope.Create(MessageTypes.GameStarted, snapshot), ct).ConfigureAwait(false);
         }
@@ -592,7 +777,7 @@ public sealed class MessageRouter
         await _startRoomTimerCallback(room).ConfigureAwait(false);
     }
 
-    private async Task HandleReturnToLobbyAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleReturnToLobbyAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!await EnsureAuthenticatedAsync(conn, envelope.RequestId, ct).ConfigureAwait(false))
         {
@@ -608,7 +793,7 @@ public sealed class MessageRouter
         }
 
         RoomSnapshotDto? snapshot = null;
-        List<ClientConnection> peers = [];
+        List<IClientConnection> peers = [];
         string? errorMsg = null;
 
         lock (room.SyncRoot)
@@ -646,7 +831,7 @@ public sealed class MessageRouter
         await BroadcastRoomSnapshotAsync(peers, snapshot, ct).ConfigureAwait(false);
     }
 
-    private async Task HandleSendChatAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleSendChatAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!await EnsureAuthenticatedAsync(conn, envelope.RequestId, ct).ConfigureAwait(false))
         {
@@ -671,7 +856,7 @@ public sealed class MessageRouter
         }
 
         ChatMessageDto? chatEvent = null;
-        List<ClientConnection> peers = [];
+        List<IClientConnection> peers = [];
         string? errorMsg = null;
 
         lock (room.SyncRoot)
@@ -706,7 +891,7 @@ public sealed class MessageRouter
             new SendChatResponse { Success = true, Message = "OK" }, envelope.RequestId, ct);
 
         MessageEnvelope broadcast = MessageEnvelope.Create(MessageTypes.ChatMessageReceived, chatEvent);
-        foreach (ClientConnection peer in peers)
+        foreach (IClientConnection peer in peers)
         {
             await peer.SendAsync(broadcast, ct).ConfigureAwait(false);
         }
@@ -714,7 +899,7 @@ public sealed class MessageRouter
 
     // ==================== GAMEPLAY ====================
 
-    private async Task HandleGetGameStateAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleGetGameStateAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!TryGetActiveGameContext(conn, out GameRoom? room, out RoomPlayer? player, out string err))
         {
@@ -734,7 +919,7 @@ public sealed class MessageRouter
             new GetGameStateResponse { Success = true, Message = "OK", GameState = snapshot }, envelope.RequestId, ct);
     }
 
-    private async Task HandleInteractObjectAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleInteractObjectAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!TryGetActiveGameContext(conn, out GameRoom? room, out RoomPlayer? player, out string err))
         {
@@ -760,7 +945,7 @@ public sealed class MessageRouter
         await SendResponseAsync(conn, MessageTypes.InteractObjectResponse, res, envelope.RequestId, ct);
     }
 
-    private async Task HandleCollectItemAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleCollectItemAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!TryGetActiveGameContext(conn, out GameRoom? room, out RoomPlayer? player, out string err))
         {
@@ -790,7 +975,7 @@ public sealed class MessageRouter
         }
     }
 
-    private async Task HandleInspectItemAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleInspectItemAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!TryGetActiveGameContext(conn, out GameRoom? room, out RoomPlayer? player, out string err))
         {
@@ -816,7 +1001,7 @@ public sealed class MessageRouter
         await SendResponseAsync(conn, MessageTypes.InspectItemResponse, res, envelope.RequestId, ct);
     }
 
-    private async Task HandleUseItemAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleUseItemAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!TryGetActiveGameContext(conn, out GameRoom? room, out RoomPlayer? player, out string err))
         {
@@ -834,7 +1019,7 @@ public sealed class MessageRouter
         }
 
         ItemUseOutcome outcome;
-        List<ClientConnection> peers;
+        List<IClientConnection> peers;
         lock (room!.SyncRoot)
         {
             outcome = room.Engine!.UseItem(player!.Role, req.ItemId.Trim(), req.TargetObjectId.Trim());
@@ -860,7 +1045,7 @@ public sealed class MessageRouter
         }
     }
 
-    private async Task HandleSubmitPuzzleAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleSubmitPuzzleAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!TryGetActiveGameContext(conn, out GameRoom? room, out RoomPlayer? player, out string err))
         {
@@ -886,7 +1071,7 @@ public sealed class MessageRouter
         }
 
         PuzzleSubmissionOutcome outcome;
-        List<ClientConnection> peers;
+        List<IClientConnection> peers;
         GameEndedEvent? endedEvent = null;
         MatchPersistencePayload? matchToSave = null;
 
@@ -934,7 +1119,7 @@ public sealed class MessageRouter
         if (outcome.SolvedEvent is not null)
         {
             MessageEnvelope solvedMsg = MessageEnvelope.Create(MessageTypes.PuzzleSolved, outcome.SolvedEvent);
-            foreach (ClientConnection peer in peers)
+            foreach (IClientConnection peer in peers)
             {
                 await peer.SendAsync(solvedMsg, ct).ConfigureAwait(false);
             }
@@ -946,7 +1131,7 @@ public sealed class MessageRouter
         foreach (ObjectUnlockedEvent unlockedEvent in outcome.UnlockedEvents)
         {
             MessageEnvelope unlockMsg = MessageEnvelope.Create(MessageTypes.ObjectUnlocked, unlockedEvent);
-            foreach (ClientConnection peer in peers)
+            foreach (IClientConnection peer in peers)
             {
                 await peer.SendAsync(unlockMsg, ct).ConfigureAwait(false);
             }
@@ -963,14 +1148,14 @@ public sealed class MessageRouter
         {
             _logger.Success("GAME", $"Room {room!.RoomCode} WON in {endedEvent.DurationSeconds}s (hints={endedEvent.HintCount}).");
             MessageEnvelope endMsg = MessageEnvelope.Create(MessageTypes.GameEnded, endedEvent);
-            foreach (ClientConnection peer in peers)
+            foreach (IClientConnection peer in peers)
             {
                 await peer.SendAsync(endMsg, ct).ConfigureAwait(false);
             }
         }
     }
 
-    private async Task HandleRequestHintAsync(ClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
+    private async Task HandleRequestHintAsync(IClientConnection conn, MessageEnvelope envelope, CancellationToken ct)
     {
         if (!TryGetActiveGameContext(conn, out GameRoom? room, out RoomPlayer? player, out string err))
         {
@@ -982,7 +1167,7 @@ public sealed class MessageRouter
         RequestHintRequest? req = envelope.DeserializePayload<RequestHintRequest>();
 
         HintRequestOutcome outcome;
-        List<ClientConnection> peers;
+        List<IClientConnection> peers;
         lock (room!.SyncRoot)
         {
             outcome = room.Engine!.RequestHint(req?.PuzzleId);
@@ -1013,7 +1198,7 @@ public sealed class MessageRouter
             };
 
             MessageEnvelope hintMsg = MessageEnvelope.Create(MessageTypes.HintReceived, hintEvent);
-            foreach (ClientConnection peer in peers)
+            foreach (IClientConnection peer in peers)
             {
                 await peer.SendAsync(hintMsg, ct).ConfigureAwait(false);
             }
@@ -1029,20 +1214,23 @@ public sealed class MessageRouter
     // ==================== HELPERS ====================
 
     private async Task RemovePlayerFromRoomAsync(
-        ClientConnection leavingConnection,
+        IClientConnection? leavingConnection,
         string roomCode,
         int userId,
         string username,
         bool isDisconnect)
     {
-        leavingConnection.CurrentRoomCode = null;
+        if (leavingConnection is not null)
+        {
+            leavingConnection.CurrentRoomCode = null;
+        }
         GameRoom? room = _roomManager.GetRoom(roomCode);
         if (room is null)
         {
             return;
         }
 
-        List<ClientConnection> remainingPeers = [];
+        List<IClientConnection> remainingPeers = [];
         RoomSnapshotDto? updatedLobby = null;
         GameEndedEvent? abortedEvent = null;
         MatchPersistencePayload? matchToSave = null;
@@ -1113,7 +1301,7 @@ public sealed class MessageRouter
             };
 
             MessageEnvelope discMsg = MessageEnvelope.Create(MessageTypes.PlayerDisconnected, disconnectEvent);
-            foreach (ClientConnection peer in remainingPeers)
+            foreach (IClientConnection peer in remainingPeers)
             {
                 await peer.SendAsync(discMsg).ConfigureAwait(false);
             }
@@ -1121,7 +1309,7 @@ public sealed class MessageRouter
             if (abortedEvent is not null)
             {
                 MessageEnvelope endMsg = MessageEnvelope.Create(MessageTypes.GameEnded, abortedEvent);
-                foreach (ClientConnection peer in remainingPeers)
+                foreach (IClientConnection peer in remainingPeers)
                 {
                     await peer.SendAsync(endMsg).ConfigureAwait(false);
                 }
@@ -1136,7 +1324,7 @@ public sealed class MessageRouter
     }
 
     private bool TryGetActiveGameContext(
-        ClientConnection conn,
+        IClientConnection conn,
         out GameRoom? room,
         out RoomPlayer? player,
         out string error)
@@ -1177,7 +1365,7 @@ public sealed class MessageRouter
         return true;
     }
 
-    private async Task<bool> EnsureAuthenticatedAsync(ClientConnection conn, string? requestId, CancellationToken ct)
+    private async Task<bool> EnsureAuthenticatedAsync(IClientConnection conn, string? requestId, CancellationToken ct)
     {
         if (conn.IsAuthenticated && conn.UserId.HasValue)
         {
@@ -1188,21 +1376,21 @@ public sealed class MessageRouter
         return false;
     }
 
-    private static List<ClientConnection> GetConnectedPeersLocked(GameRoom room)
+    private static List<IClientConnection> GetConnectedPeersLocked(GameRoom room)
     {
         return room.Players.Where(p => p.IsConnected && !p.Connection.IsDisposed).Select(p => p.Connection).ToList();
     }
 
-    private static async Task BroadcastRoomSnapshotAsync(List<ClientConnection> peers, RoomSnapshotDto snapshot, CancellationToken ct)
+    private static async Task BroadcastRoomSnapshotAsync(List<IClientConnection> peers, RoomSnapshotDto snapshot, CancellationToken ct)
     {
         MessageEnvelope msg = MessageEnvelope.Create(MessageTypes.RoomStateUpdated, snapshot);
-        foreach (ClientConnection peer in peers)
+        foreach (IClientConnection peer in peers)
         {
             await peer.SendAsync(msg, ct).ConfigureAwait(false);
         }
     }
 
-    private static async Task BroadcastSystemChatAsync(List<ClientConnection> peers, string text, CancellationToken ct)
+    private static async Task BroadcastSystemChatAsync(List<IClientConnection> peers, string text, CancellationToken ct)
     {
         var dto = new ChatMessageDto
         {
@@ -1214,13 +1402,13 @@ public sealed class MessageRouter
         };
 
         MessageEnvelope msg = MessageEnvelope.Create(MessageTypes.ChatMessageReceived, dto);
-        foreach (ClientConnection peer in peers)
+        foreach (IClientConnection peer in peers)
         {
             await peer.SendAsync(msg, ct).ConfigureAwait(false);
         }
     }
 
-    private static async Task BroadcastNotificationAsync(List<ClientConnection> peers, string severity, string message, CancellationToken ct)
+    private static async Task BroadcastNotificationAsync(List<IClientConnection> peers, string severity, string message, CancellationToken ct)
     {
         var dto = new SystemNotificationEvent
         {
@@ -1230,7 +1418,7 @@ public sealed class MessageRouter
         };
 
         MessageEnvelope msg = MessageEnvelope.Create(MessageTypes.SystemNotification, dto);
-        foreach (ClientConnection peer in peers)
+        foreach (IClientConnection peer in peers)
         {
             await peer.SendAsync(msg, ct).ConfigureAwait(false);
         }
@@ -1238,7 +1426,7 @@ public sealed class MessageRouter
 
     private static async Task BroadcastRoleGameSnapshotsAsync(GameRoom room, CancellationToken ct)
     {
-        List<(ClientConnection Conn, GameStateSnapshotDto Snapshot)> snapshots = [];
+        List<(IClientConnection Conn, GameStateSnapshotDto Snapshot)> snapshots = [];
         lock (room.SyncRoot)
         {
             if (room.Engine is null)
@@ -1253,13 +1441,13 @@ public sealed class MessageRouter
             }
         }
 
-        foreach ((ClientConnection conn, GameStateSnapshotDto snapshot) in snapshots)
+        foreach ((IClientConnection conn, GameStateSnapshotDto snapshot) in snapshots)
         {
             await conn.SendAsync(MessageEnvelope.Create(MessageTypes.GameStateUpdated, snapshot), ct).ConfigureAwait(false);
         }
     }
 
-    private static async Task SendRoleSnapshotAsync(GameRoom room, ClientConnection conn, PlayerRole role, bool partnerConnected)
+    private static async Task SendRoleSnapshotAsync(GameRoom room, IClientConnection conn, PlayerRole role, bool partnerConnected)
     {
         GameStateSnapshotDto? snapshot = null;
         lock (room.SyncRoot)
@@ -1333,7 +1521,7 @@ public sealed class MessageRouter
     }
 
     private static Task SendResponseAsync<TPayload>(
-        ClientConnection conn,
+        IClientConnection conn,
         string type,
         TPayload payload,
         string? requestId,
@@ -1343,7 +1531,7 @@ public sealed class MessageRouter
     }
 
     private static Task SendErrorAsync(
-        ClientConnection conn,
+        IClientConnection conn,
         string code,
         string message,
         string? requestId,
@@ -1352,6 +1540,13 @@ public sealed class MessageRouter
         var error = new ErrorPayload { Code = code, Message = message };
         return conn.SendAsync(MessageEnvelope.Create(MessageTypes.Error, error, requestId), ct);
     }
+
+    private sealed record PendingReconnectSession(
+        int UserId,
+        string Username,
+        string RoomCode,
+        string SessionToken,
+        CancellationTokenSource GraceCts);
 
     private sealed record MatchPersistencePayload(
         string RoomCode,

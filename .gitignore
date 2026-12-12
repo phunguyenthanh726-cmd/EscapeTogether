@@ -24,6 +24,8 @@ logs/
 release/publish/
 release/server/
 release/client/
+release/lan/
+release/internet/
 release/*.zip
 
 # OS / Editor files

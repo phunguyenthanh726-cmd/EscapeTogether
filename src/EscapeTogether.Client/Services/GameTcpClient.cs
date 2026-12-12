@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using EscapeTogether.Shared.DTOs;
@@ -11,7 +12,7 @@ namespace EscapeTogether.Client.Services;
 /// via 4-byte Big-Endian length-prefixed JSON framing.
 /// Supports correlated request/response calls AND real-time server-pushed events.
 /// </summary>
-public sealed class GameTcpClient : IAsyncDisposable
+public sealed class GameTcpClient : IGameTransportClient
 {
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<MessageEnvelope>> _pendingRequests = new();
@@ -111,6 +112,38 @@ public sealed class GameTcpClient : IAsyncDisposable
             }
 
             return parsed;
+        }
+        finally
+        {
+            _pendingRequests.TryRemove(requestId, out _);
+        }
+    }
+
+    public async Task<int> PingAsync(int timeoutMs = 5000, CancellationToken cancellationToken = default)
+    {
+        if (!IsConnected || _stream is null)
+        {
+            throw new InvalidOperationException("Chưa kết nối tới máy chủ TCP.");
+        }
+
+        string requestId = Guid.NewGuid().ToString("N")[..12];
+        var tcs = new TaskCompletionSource<MessageEnvelope>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingRequests[requestId] = tcs;
+
+        try
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            await SendEnvelopeInternalAsync(MessageEnvelope.CreateEmpty(MessageTypes.Ping, requestId), cancellationToken)
+                .ConfigureAwait(false);
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(timeoutMs);
+            using CancellationTokenRegistration reg = timeoutCts.Token.Register(() =>
+                tcs.TrySetException(new TimeoutException("Ping timeout.")));
+
+            await tcs.Task.ConfigureAwait(false);
+            sw.Stop();
+            return (int)sw.ElapsedMilliseconds;
         }
         finally
         {

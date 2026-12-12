@@ -16,7 +16,7 @@ namespace EscapeTogether.Client.ViewModels;
 /// </summary>
 public sealed class GameplayViewModel : ObservableObject
 {
-    private readonly GameTcpClient _tcpClient;
+    private readonly IGameTransportClient _tcpClient;
     private readonly AudioService _audio;
     private readonly Action<string, string> _showToast;
 
@@ -45,7 +45,7 @@ public sealed class GameplayViewModel : ObservableObject
     private InventoryItemDto? _inspectedItem;
 
     public GameplayViewModel(
-        GameTcpClient tcpClient,
+        IGameTransportClient tcpClient,
         AudioService audio,
         Action<string, string> showToast)
     {

@@ -9,7 +9,7 @@ namespace EscapeTogether.Server.Networking;
 /// Uses a dedicated SemaphoreSlim to serialize all outgoing writes on the NetworkStream so
 /// concurrent broadcasts or timer updates never corrupt length-prefixed frames.
 /// </summary>
-public sealed class ClientConnection : IAsyncDisposable
+public sealed class ClientConnection : IClientConnection
 {
     private readonly TcpClient _tcpClient;
     private readonly NetworkStream _stream;
@@ -34,20 +34,23 @@ public sealed class ClientConnection : IAsyncDisposable
     // Server-authoritative session identity (never trusted from client payloads)
     public int? UserId { get; private set; }
     public string? Username { get; private set; }
+    public string? SessionToken { get; private set; }
     public string? CurrentRoomCode { get; set; }
     public bool IsAuthenticated => UserId.HasValue && !string.IsNullOrEmpty(Username);
     public bool IsDisposed => Volatile.Read(ref _disposed) == 1;
 
-    public void SetAuthenticated(int userId, string username)
+    public void SetAuthenticated(int userId, string username, string sessionToken)
     {
         UserId = userId;
         Username = username;
+        SessionToken = sessionToken;
     }
 
     public void ClearAuthentication()
     {
         UserId = null;
         Username = null;
+        SessionToken = null;
         CurrentRoomCode = null;
     }
 

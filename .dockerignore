@@ -1,0 +1,13 @@
+.git/
+.packages/
+**/bin/
+**/obj/
+assets/
+docs/
+release/
+scripts/
+src/EscapeTogether.Client/
+tests/
+*.db
+*.db-shm
+*.db-wal

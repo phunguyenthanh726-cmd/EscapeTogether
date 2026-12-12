@@ -22,6 +22,7 @@ public sealed class TcpGameServer : IAsyncDisposable
     private readonly ServerLogger _logger;
     private readonly AppDbContextFactory _dbFactory;
     private readonly RoomManager _roomManager;
+    private readonly RoomTimerCoordinator _timerCoordinator;
     private readonly MessageRouter _router;
     private readonly ConcurrentDictionary<string, ClientConnection> _connections = new();
     private readonly ConcurrentDictionary<string, Task> _clientTasks = new();
@@ -36,10 +37,13 @@ public sealed class TcpGameServer : IAsyncDisposable
         _logger = logger ?? new ServerLogger();
         _dbFactory = new AppDbContextFactory(options.DatabasePath);
         _roomManager = new RoomManager();
+        _timerCoordinator = new RoomTimerCoordinator(_options, _logger);
 
         var userRepo = new UserRepository(_dbFactory);
         var matchRepo = new MatchRepository(_dbFactory);
-        _router = new MessageRouter(userRepo, matchRepo, _roomManager, _options, _logger, StartRoomTimerAsync);
+        _router = new MessageRouter(userRepo, matchRepo, _roomManager, _options, _logger,
+            room => _timerCoordinator.StartRoomTimerAsync(room, _serverCts?.Token ?? CancellationToken.None));
+        _timerCoordinator.SetTimeoutHandler(_router.HandleRoomTimeoutAsync);
     }
 
     public int ListeningPort { get; private set; }
@@ -164,91 +168,6 @@ public sealed class TcpGameServer : IAsyncDisposable
 
             await connection.DisposeAsync().ConfigureAwait(false);
             _logger.Info("TCP", $"Closed connection {connection.ConnectionId} (active={_connections.Count}).");
-        }
-    }
-
-    private Task StartRoomTimerAsync(GameRoom room)
-    {
-        CancellationToken serverToken = _serverCts?.Token ?? CancellationToken.None;
-        CancellationTokenSource timerCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
-
-        lock (room.SyncRoot)
-        {
-            room.CancelTimer();
-            room.TimerCts = timerCts;
-        }
-
-        _ = Task.Run(() => RoomTimerLoopAsync(room, timerCts.Token), CancellationToken.None);
-        return Task.CompletedTask;
-    }
-
-    private async Task RoomTimerLoopAsync(GameRoom room, CancellationToken ct)
-    {
-        int ticksSinceSync = 0;
-        int syncEvery = Math.Max(1, _options.TimerSyncIntervalSeconds);
-
-        try
-        {
-            using var periodicTimer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
-            while (await periodicTimer.WaitForNextTickAsync(ct).ConfigureAwait(false))
-            {
-                bool expired = false;
-                TimerSyncEvent? syncPayload = null;
-                List<ClientConnection> peers = [];
-
-                lock (room.SyncRoot)
-                {
-                    if (room.Engine is null || !room.Engine.IsActive)
-                    {
-                        return;
-                    }
-
-                    int remaining = room.Engine.GetRemainingSeconds();
-                    if (remaining <= 0)
-                    {
-                        expired = true;
-                    }
-                    else
-                    {
-                        ticksSinceSync++;
-                        bool shouldSync = ticksSinceSync >= syncEvery * 2 || (remaining <= 10 && ticksSinceSync >= 2);
-                        if (shouldSync)
-                        {
-                            ticksSinceSync = 0;
-                            syncPayload = new TimerSyncEvent
-                            {
-                                ServerUtcNow = DateTime.UtcNow,
-                                DeadlineUtc = room.Engine.DeadlineUtc,
-                                RemainingSeconds = remaining
-                            };
-                            peers = room.Players.Where(p => p.IsConnected).Select(p => p.Connection).ToList();
-                        }
-                    }
-                }
-
-                if (expired)
-                {
-                    await _router.HandleRoomTimeoutAsync(room).ConfigureAwait(false);
-                    return;
-                }
-
-                if (syncPayload is not null && peers.Count > 0)
-                {
-                    MessageEnvelope msg = MessageEnvelope.Create(MessageTypes.TimerSync, syncPayload);
-                    foreach (ClientConnection peer in peers)
-                    {
-                        await peer.SendAsync(msg, ct).ConfigureAwait(false);
-                    }
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Normal when match ends or room closes.
-        }
-        catch (Exception ex)
-        {
-            _logger.Error("TIMER", $"Timer error in room {room.RoomCode}: {ex.Message}");
         }
     }
 

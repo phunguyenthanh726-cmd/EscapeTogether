@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\EscapeTogether.Shared\EscapeTogether.Shared.csproj" />
     <ProjectReference Include="..\..\src\EscapeTogether.Server\EscapeTogether.Server.csproj" />
+    <ProjectReference Include="..\..\src\EscapeTogether.InternetServer\EscapeTogether.InternetServer.csproj" />
   </ItemGroup>
 
   <ItemGroup>

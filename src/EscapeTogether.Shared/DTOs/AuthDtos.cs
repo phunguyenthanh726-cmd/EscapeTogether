@@ -34,6 +34,22 @@ public sealed class LoginResponse
     public string Message { get; set; } = string.Empty;
     public int? UserId { get; set; }
     public string? Username { get; set; }
+    public string? SessionToken { get; set; }
+}
+
+public sealed class ResumeSessionRequest
+{
+    public string SessionToken { get; set; } = string.Empty;
+}
+
+public sealed class ResumeSessionResponse
+{
+    public bool Success { get; set; }
+    public string Message { get; set; } = string.Empty;
+    public int? UserId { get; set; }
+    public string? Username { get; set; }
+    public RoomSnapshotDto? Room { get; set; }
+    public GameStateSnapshotDto? GameState { get; set; }
 }
 
 public sealed class LogoutRequest

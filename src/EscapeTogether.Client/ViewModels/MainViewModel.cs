@@ -20,9 +20,10 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 {
     private readonly SettingsService _settingsService = new();
     private readonly AudioService _audioService = new();
-    private readonly GameTcpClient _tcpClient = new();
+    private readonly GameTransportCoordinator _tcpClient = new();
     private readonly DispatcherTimer _countdownTimer;
     private readonly DispatcherTimer _toastTimer;
+    private readonly DispatcherTimer _heartbeatTimer;
 
     private ClientSettings _settings;
     private ClientScreen _currentScreen = ClientScreen.Splash;
@@ -31,8 +32,11 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     // Session & Connection
     private bool _isConnected;
     private bool _isBusy;
+    private bool _isReconnecting;
     private int? _currentUserId;
     private string _currentUsername = string.Empty;
+    private string? _sessionToken;
+    private int? _lastPingMs;
     private string _statusMessage = string.Empty;
     private bool _statusIsError;
 
@@ -53,8 +57,10 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private GameEndedEvent? _lastGameEnded;
 
     // Settings editor fields
+    private bool _settingsUseInternetMode;
     private string _settingsHost = ProtocolConstants.DefaultHost;
     private string _settingsPort = ProtocolConstants.DefaultPort.ToString();
+    private string _settingsInternetUrl = "ws://127.0.0.1:8080/ws";
     private double _settingsMusicVolume = 0.35;
     private double _settingsSfxVolume = 0.70;
     private bool _settingsIsMuted;
@@ -80,6 +86,9 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             _toastTimer.Stop();
             ToastMessage = string.Empty;
         };
+
+        _heartbeatTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _heartbeatTimer.Tick += async (_, _) => await SendHeartbeatPingAsync();
 
         // Navigation Commands
         NavigateToRegisterCommand = new RelayCommand(() => { ClearStatus(); CurrentScreen = ClientScreen.Register; _audioService.PlayClick(); });
@@ -183,12 +192,33 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         {
             SetProperty(ref _isConnected, value);
             OnPropertyChanged(nameof(ConnectionBadgeText));
+            OnPropertyChanged(nameof(WindowTitle));
+            OnPropertyChanged(nameof(PingDisplayText));
         }
     }
 
-    public string ConnectionBadgeText => IsConnected
-        ? $"● Đã kết nối ({_settings.ServerHost}:{_settings.ServerPort})"
-        : $"○ Ngoại tuyến ({_settings.ServerHost}:{_settings.ServerPort})";
+    public string WindowTitle => _settings.ConnectionMode == ConnectionMode.InternetWebSocket
+        ? "Escape Together – The Forgotten Lab [Internet WSS]"
+        : "Escape Together – The Forgotten Lab [LAN Raw TCP]";
+
+    public string PingDisplayText => _lastPingMs.HasValue && IsConnected
+        ? $"📶 {_lastPingMs.Value} ms"
+        : string.Empty;
+
+    public string ConnectionBadgeText
+    {
+        get
+        {
+            string modeTag = _settings.ConnectionMode == ConnectionMode.InternetWebSocket ? "Internet WSS" : "LAN TCP";
+            string target = _settings.ConnectionMode == ConnectionMode.InternetWebSocket
+                ? _settings.InternetServerUrl
+                : $"{_settings.ServerHost}:{_settings.ServerPort}";
+            string rtt = _lastPingMs.HasValue && IsConnected ? $" • {_lastPingMs.Value} ms" : string.Empty;
+            return IsConnected
+                ? $"● {modeTag} ({target}){rtt}"
+                : $"○ Ngoại tuyến [{modeTag}] ({target})";
+        }
+    }
 
     public bool IsBusy { get => _isBusy; private set => SetProperty(ref _isBusy, value); }
     public string CurrentUsername { get => _currentUsername; private set => SetProperty(ref _currentUsername, value); }
@@ -251,8 +281,27 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     public bool CanReturnToLobbyAfterEnd => _currentRoom is not null;
 
     // Settings properties
+    public bool SettingsUseInternetMode
+    {
+        get => _settingsUseInternetMode;
+        set
+        {
+            if (SetProperty(ref _settingsUseInternetMode, value))
+            {
+                OnPropertyChanged(nameof(SettingsUseLanMode));
+            }
+        }
+    }
+
+    public bool SettingsUseLanMode
+    {
+        get => !_settingsUseInternetMode;
+        set => SettingsUseInternetMode = !value;
+    }
+
     public string SettingsHost { get => _settingsHost; set => SetProperty(ref _settingsHost, value); }
     public string SettingsPort { get => _settingsPort; set => SetProperty(ref _settingsPort, value); }
+    public string SettingsInternetUrl { get => _settingsInternetUrl; set => SetProperty(ref _settingsInternetUrl, value); }
     public double SettingsMusicVolume { get => _settingsMusicVolume; set => SetProperty(ref _settingsMusicVolume, value); }
     public double SettingsSfxVolume { get => _settingsSfxVolume; set => SetProperty(ref _settingsSfxVolume, value); }
     public bool SettingsIsMuted { get => _settingsIsMuted; set => SetProperty(ref _settingsIsMuted, value); }
@@ -294,8 +343,10 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
             _currentUserId = res.UserId.Value;
             CurrentUsername = res.Username;
+            _sessionToken = res.SessionToken;
             CurrentScreen = ClientScreen.MainMenu;
             ShowToast($"Chào mừng trở lại, {CurrentUsername}!", "Success");
+            _ = SendHeartbeatPingAsync();
         }
         catch (Exception ex)
         {
@@ -369,12 +420,17 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         catch { }
 
         _countdownTimer.Stop();
+        _heartbeatTimer.Stop();
         Gameplay.Reset();
         CurrentRoom = null;
         ChatMessages.Clear();
         _currentUserId = null;
+        _sessionToken = null;
+        _lastPingMs = null;
         CurrentUsername = string.Empty;
         CurrentScreen = ClientScreen.Login;
+        OnPropertyChanged(nameof(ConnectionBadgeText));
+        OnPropertyChanged(nameof(PingDisplayText));
         ShowToast("Đã đăng xuất an toàn.", "Info");
     }
 
@@ -608,18 +664,44 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     private void SaveSettings()
     {
         _audioService.PlayClick();
-        if (!int.TryParse(SettingsPort, out int parsedPort) || parsedPort is < 1 or > 65535)
+        ConnectionMode desiredMode = SettingsUseInternetMode ? ConnectionMode.InternetWebSocket : ConnectionMode.LanTcp;
+
+        int parsedPort = _settings.ServerPort;
+        string host = _settings.ServerHost;
+        string internetUrl = _settings.InternetServerUrl;
+
+        if (desiredMode == ConnectionMode.LanTcp)
         {
-            ShowToast("Cổng TCP không hợp lệ (1–65535).", "Danger");
-            return;
+            if (!int.TryParse(SettingsPort, out parsedPort) || parsedPort is < 1 or > 65535)
+            {
+                ShowToast("Cổng TCP không hợp lệ (1–65535).", "Danger");
+                return;
+            }
+            host = string.IsNullOrWhiteSpace(SettingsHost) ? ProtocolConstants.DefaultHost : SettingsHost.Trim();
+        }
+        else
+        {
+            try
+            {
+                internetUrl = GameWebSocketClient.NormalizeWebSocketUri(SettingsInternetUrl).ToString();
+                SettingsInternetUrl = internetUrl;
+            }
+            catch (Exception ex)
+            {
+                ShowToast(ex.Message, "Danger");
+                return;
+            }
         }
 
-        string host = string.IsNullOrWhiteSpace(SettingsHost) ? ProtocolConstants.DefaultHost : SettingsHost.Trim();
-        bool endpointChanged = !string.Equals(_settings.ServerHost, host, StringComparison.OrdinalIgnoreCase) ||
-                               _settings.ServerPort != parsedPort;
+        bool endpointChanged = _settings.ConnectionMode != desiredMode ||
+                               !string.Equals(_settings.ServerHost, host, StringComparison.OrdinalIgnoreCase) ||
+                               _settings.ServerPort != parsedPort ||
+                               !string.Equals(_settings.InternetServerUrl, internetUrl, StringComparison.OrdinalIgnoreCase);
 
+        _settings.ConnectionMode = desiredMode;
         _settings.ServerHost = host;
         _settings.ServerPort = parsedPort;
+        _settings.InternetServerUrl = internetUrl;
         _settings.MusicVolume = Math.Clamp(SettingsMusicVolume, 0.0, 1.0);
         _settings.SfxVolume = Math.Clamp(SettingsSfxVolume, 0.0, 1.0);
         _settings.IsMuted = SettingsIsMuted;
@@ -629,6 +711,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
         _audioService.ApplySettings(_settings);
         FullscreenChanged?.Invoke(_settings.IsFullscreen);
         OnPropertyChanged(nameof(ConnectionBadgeText));
+        OnPropertyChanged(nameof(WindowTitle));
         OnPropertyChanged(nameof(QuickMuteLabel));
 
         if (endpointChanged && _tcpClient.IsConnected && _currentUserId is null)
@@ -663,8 +746,10 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void LoadSettingsIntoEditor()
     {
+        SettingsUseInternetMode = _settings.ConnectionMode == ConnectionMode.InternetWebSocket;
         SettingsHost = _settings.ServerHost;
         SettingsPort = _settings.ServerPort.ToString();
+        SettingsInternetUrl = _settings.InternetServerUrl;
         SettingsMusicVolume = _settings.MusicVolume;
         SettingsSfxVolume = _settings.SfxVolume;
         SettingsIsMuted = _settings.IsMuted;
@@ -679,8 +764,28 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
-        await _tcpClient.ConnectAsync(_settings.ServerHost, _settings.ServerPort);
+        await _tcpClient.ConnectAsync(_settings);
         IsConnected = true;
+        _heartbeatTimer.Start();
+    }
+
+    private async Task SendHeartbeatPingAsync()
+    {
+        if (!_tcpClient.IsConnected)
+        {
+            return;
+        }
+
+        try
+        {
+            _lastPingMs = await _tcpClient.PingAsync(timeoutMs: 4000);
+            OnPropertyChanged(nameof(ConnectionBadgeText));
+            OnPropertyChanged(nameof(PingDisplayText));
+        }
+        catch
+        {
+            // Disconnection will be reported by the receive loop if socket dropped.
+        }
     }
 
     // ==================== SERVER-PUSHED EVENT DISPATCH ====================
@@ -803,13 +908,31 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void OnTcpDisconnected(string reason)
     {
-        Application.Current?.Dispatcher.BeginInvoke(() =>
+        Application.Current?.Dispatcher.BeginInvoke(async () =>
         {
             IsConnected = false;
+            _heartbeatTimer.Stop();
+            _lastPingMs = null;
+            OnPropertyChanged(nameof(PingDisplayText));
+
+            // In Internet WebSocket mode during an active match, attempt seamless automatic session resume!
+            if (_settings.ConnectionMode == ConnectionMode.InternetWebSocket &&
+                CurrentScreen == ClientScreen.Gameplay &&
+                !string.IsNullOrEmpty(_sessionToken) &&
+                !_isReconnecting)
+            {
+                bool resumed = await TryAutoReconnectGameplayAsync();
+                if (resumed)
+                {
+                    return;
+                }
+            }
+
             _countdownTimer.Stop();
             Gameplay.Reset();
             CurrentRoom = null;
             _currentUserId = null;
+            _sessionToken = null;
             CurrentUsername = string.Empty;
 
             if (CurrentScreen != ClientScreen.Splash)
@@ -819,6 +942,47 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
                 ShowToast(reason, "Danger");
             }
         });
+    }
+
+    private async Task<bool> TryAutoReconnectGameplayAsync()
+    {
+        _isReconnecting = true;
+        try
+        {
+            for (int attempt = 1; attempt <= 3; attempt++)
+            {
+                ShowToast($"Mất kết nối mạng! Đang tự động kết nối lại ({attempt}/3)...", "Warning");
+                await Task.Delay(2000);
+
+                try
+                {
+                    await _tcpClient.ConnectAsync(_settings);
+                    ResumeSessionResponse res = await _tcpClient.SendRequestAsync<ResumeSessionRequest, ResumeSessionResponse>(
+                        MessageTypes.ResumeSessionRequest,
+                        new ResumeSessionRequest { SessionToken = _sessionToken! });
+
+                    if (res.Success && res.GameState is not null)
+                    {
+                        IsConnected = true;
+                        _heartbeatTimer.Start();
+                        if (res.Room is not null) CurrentRoom = res.Room;
+                        Gameplay.ApplySnapshot(res.GameState);
+                        ShowToast("Đã tự động kết nối lại trận đấu thành công!", "Success");
+                        return true;
+                    }
+                }
+                catch
+                {
+                    // Retry next attempt
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            _isReconnecting = false;
+        }
     }
 
     public void ShowToast(string message, string severity = "Info")
@@ -845,6 +1009,7 @@ public sealed class MainViewModel : ObservableObject, IAsyncDisposable
     {
         _countdownTimer.Stop();
         _toastTimer.Stop();
+        _heartbeatTimer.Stop();
         _audioService.Dispose();
         await _tcpClient.DisposeAsync();
     }

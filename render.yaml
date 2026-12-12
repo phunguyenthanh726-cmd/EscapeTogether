@@ -1,0 +1,17 @@
+# Render.com Blueprint – 1-Click Deploy for Escape Together (Internet WebSocket Edition)
+services:
+  - type: web
+    name: escape-together-internet
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_PATH
+        value: /tmp/escapetogether-internet.db
+      - key: DISCONNECT_GRACE_SECONDS
+        value: "45"
+      - key: SEED_DEMO_ACCOUNTS
+        value: "false"
+      - key: GAME_DURATION_SECONDS
+        value: "1800"

@@ -113,4 +113,5 @@ public sealed class PlayerDisconnectedEvent
     public string Username { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
     public bool MatchAborted { get; set; }
+    public int ReconnectGraceSeconds { get; set; }
 }

@@ -1,0 +1,31 @@
+# Fly.io Configuration for Escape Together – Internet WebSocket Edition
+# Deploy with: fly launch --no-deploy && fly volumes create escape_data --size 1 && fly deploy
+app = "escape-together-lab"
+primary_region = "sin" # Singapore (lowest latency for Vietnam)
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  DATABASE_PATH = "/data/escapetogether-internet.db"
+  DISCONNECT_GRACE_SECONDS = "45"
+  SEED_DEMO_ACCOUNTS = "false"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/health"
+
+[[mounts]]
+  source = "escape_data"
+  destination = "/data"

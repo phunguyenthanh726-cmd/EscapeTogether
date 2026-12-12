@@ -27,7 +27,7 @@ public sealed class RoomManager
         }
     }
 
-    public (bool Success, GameRoom? Room, string Error) CreateRoom(ClientConnection connection)
+    public (bool Success, GameRoom? Room, string Error) CreateRoom(IClientConnection connection)
     {
         if (!connection.IsAuthenticated || connection.UserId is null || connection.Username is null)
         {
@@ -59,7 +59,7 @@ public sealed class RoomManager
         }
     }
 
-    public (bool Success, GameRoom? Room, string Error) JoinRoom(ClientConnection connection, string roomCode)
+    public (bool Success, GameRoom? Room, string Error) JoinRoom(IClientConnection connection, string roomCode)
     {
         if (!connection.IsAuthenticated || connection.UserId is null || connection.Username is null)
         {

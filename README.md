@@ -23,14 +23,16 @@ Không ai có đủ manh mối để tự thoát ra. Người chơi bắt buộc
 
 ## 2. Tính năng đã triển khai
 
-- **Giao tiếp mạng Raw TCP Socket:** Sử dụng `TcpListener`, `TcpClient`, `NetworkStream`, hoàn toàn bất đồng bộ (`async/await`, `CancellationToken`).
+- **2 Phiên bản tách biệt trong cùng Solution:**
+  - **Phiên bản 1 — LAN / Local (Bản NT106 gốc):** `EscapeTogether.Server` dùng **Raw TCP Socket** (`TcpListener`, `TcpClient`, `NetworkStream`) + đóng khung Length-Prefixed JSON 4-byte Big-Endian (`MessageFramer`).
+  - **Phiên bản 2 — Internet Edition:** `EscapeTogether.InternetServer` (ASP.NET Core 10 **WebSocket / HTTPS WSS**) kèm endpoint `/health`, tự giữ chỗ **Reconnect 45 giây** (`SessionToken`), Ping RTT (ms) và tệp cấu hình triển khai miễn phí lên **Render / Railway / Fly.io** (`Dockerfile`, `render.yaml`, `fly.toml`, `railway.json`). Xem chi tiết tại [docs/INTERNET_DEPLOYMENT.md](docs/INTERNET_DEPLOYMENT.md).
 - **Giao thức đóng khung Length-Prefixed JSON:** Tiền tố độ dài 4 byte Big-Endian + Payload UTF-8 JSON (`MessageFramer`), xử lý trọn vẹn phân mảnh TCP (*fragmentation*), gộp gói (*coalescing*), giới hạn 64 KB và khóa ghi `SemaphoreSlim` chống xung đột luồng.
 - **Kiến trúc Server-Authoritative:** Server là nguồn chân lý duy nhất cho danh tính, phòng chơi, vai trò, kho đồ, đáp án câu đố, điều kiện tiên quyết, thời gian đếm ngược (UTC Deadline), gợi ý và lưu kết quả.
 - **Xác thực & Cơ sở dữ liệu SQLite (EF Core 10):** Đăng ký, đăng nhập, đăng xuất; băm mật khẩu bằng **PBKDF2-HMAC-SHA256** (salt ngẫu nhiên 16 byte, 100.000 vòng, so sánh hằng thời gian `FixedTimeEquals`); lưu bảng `Users`, `Matches`, `MatchParticipants`.
 - **Phòng chờ Multiplayer & Chat thời gian thực:** Mã phòng 6 ký tự duy nhất, giới hạn cứng 2 người/phòng, chống race condition khi vào phòng đồng thời, cô lập tuyệt đối giữa nhiều phòng song song, tự động dọn phòng trống.
 - **Trọn bộ 7 câu đố hợp tác & Kho đồ & Gợi ý 3 cấp:** Đầy đủ đồ thị phụ thuộc (`1→3→5`, `2→4→6`, `5+6→7`), thu thập/kiểm tra/sử dụng/tiêu hao vật phẩm, cơ chế chốt thoát hiểm kép đòi hỏi cả 2 người cùng tham gia.
 - **Giao diện WPF Dark Mystery – Industrial Laboratory:** 16 màn hình & hộp thoại (Splash, Login, Register, Main Menu, Create/Join Room, Lobby, Scientist Room, Operator Room, Puzzle Dialogs, Inventory Inspection, Victory, Defeat, Match History, Settings, How to Play), tài nguyên hình ảnh và âm thanh WAV gốc, căn chỉnh hotspot chính xác theo tỷ lệ `16:9` trên cả `1366×768` và `1920×1080`.
-- **Bộ kiểm thử tự động xUnit:** 22 test case kiểm thử thực tế trên kết nối TCP thật và SQLite thật (22/22 Passed).
+- **Bộ kiểm thử tự động xUnit:** 27 test case kiểm thử thực tế trên kết nối TCP thật, WebSocket thật và SQLite thật (27/27 Passed).
 
 ---
 
@@ -104,11 +106,20 @@ Script sẽ tự động mở 1 cửa sổ Server và 2 cửa sổ Client độc
 2. **Máy Client 1 & Client 2:** Mở `EscapeTogether.Client.exe` → nhấn **⚙ Cài Đặt Server** → nhập IP LAN của máy chủ và cổng `5500` → nhấn **Lưu cài đặt**.
 3. Đăng nhập 2 tài khoản khác nhau → 1 máy tạo phòng, chia sẻ mã 6 ký tự → máy kia tham gia → cả hai nhấn **Sẵn Sàng** → Chủ phòng nhấn **Bắt Đầu Trò Chơi**.
 
-### 6.5. Đóng gói bản Release
+### 6.5. Chạy thử & Triển khai Phiên bản 2 (Internet WebSocket / Render / Railway / Fly.io)
+```powershell
+# Chạy thử Bản Internet ngay trên máy cục bộ (1 InternetServer :8080 + 2 Client WSS):
+.\scripts\demo-internet-local.ps1
+```
+Để triển khai miễn phí lên **Render.com**, **Fly.io** hoặc **Railway.app** cho bạn bè chơi từ xa qua `wss://<domain>/ws`, xem hướng dẫn chi tiết từng bước tại [docs/INTERNET_DEPLOYMENT.md](docs/INTERNET_DEPLOYMENT.md).
+
+### 6.6. Đóng gói đồng thời cả 2 bản Release
 ```powershell
 .\scripts\publish.ps1
 ```
-Bản đóng gói (Framework-dependent `win-x64`) sẽ được xuất ra thư mục `release/server/` và `release/client/`.
+Xuất ra 2 bộ đóng gói hoàn toàn tách biệt:
+- `release/lan/server/` & `release/lan/client/` (mặc định chế độ **LAN Raw TCP**, lưu cài đặt riêng `settings.lan.json`)
+- `release/internet/server/` & `release/internet/client/` (mặc định chế độ **Internet WSS**, lưu cài đặt riêng `settings.internet.json`)
 
 ---
 
@@ -130,6 +141,7 @@ Bản đóng gói (Framework-dependent `win-x64`) sẽ được xuất ra thư m
 | [docs/DEFENSE_GUIDE.md](docs/DEFENSE_GUIDE.md) | Bộ 55 câu hỏi vấn đáp NT106 có đáp án chuẩn & bài tập thực hành |
 | [docs/REPORT.md](docs/REPORT.md) | Bản thảo Báo cáo đồ án môn học NT106 (đủ 20 mục) |
 | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | Kịch bản trình diễn trực tiếp trước hội đồng |
+| [docs/INTERNET_DEPLOYMENT.md](docs/INTERNET_DEPLOYMENT.md) | So sánh 2 phiên bản & hướng dẫn deploy Bản Internet lên Render / Railway / Fly.io |
 
 ---
 

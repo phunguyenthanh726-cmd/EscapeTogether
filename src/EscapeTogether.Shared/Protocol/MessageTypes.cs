@@ -17,6 +17,8 @@ public static class MessageTypes
     public const string RegisterResponse = "RegisterResponse";
     public const string LoginRequest = "LoginRequest";
     public const string LoginResponse = "LoginResponse";
+    public const string ResumeSessionRequest = "ResumeSessionRequest";
+    public const string ResumeSessionResponse = "ResumeSessionResponse";
     public const string LogoutRequest = "LogoutRequest";
     public const string LogoutResponse = "LogoutResponse";
     public const string GetMatchHistoryRequest = "GetMatchHistoryRequest";
