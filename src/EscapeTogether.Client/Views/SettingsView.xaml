@@ -1,0 +1,60 @@
+<UserControl x:Class="EscapeTogether.Client.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="{StaticResource BgDeepBrush}">
+        <Image Source="{Binding Converter={StaticResource AssetImg}, ConverterParameter=menu_bg.jpg}" Stretch="UniformToFill" Opacity="0.25" />
+        <Rectangle Fill="#CC0D1117" />
+
+        <Border Style="{StaticResource LabCard}" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel>
+                <TextBlock Text="⚙ CÀI ĐẶT HỆ THỐNG" FontSize="22" FontWeight="Bold" Margin="0,0,0,18" HorizontalAlignment="Center" />
+
+                <TextBlock Text="KẾT NỐI MẠNG TCP (LOCAL / LAN)" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,8" />
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Địa chỉ IP Server (mặc định 127.0.0.1)" FontSize="12.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,5" />
+                        <TextBox Style="{StaticResource LabTextBox}" Text="{Binding SettingsHost, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Cổng TCP" FontSize="12.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,5" />
+                        <TextBox Style="{StaticResource LabTextBox}" Text="{Binding SettingsPort, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Text="ÂM THANH &amp; HIỂN THỊ" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,10" />
+
+                <DockPanel Margin="0,0,0,10">
+                    <TextBlock DockPanel.Dock="Left" Text="Nhạc nền (Ambience)" Width="160" VerticalAlignment="Center" />
+                    <Slider Minimum="0" Maximum="1" Value="{Binding SettingsMusicVolume}" TickFrequency="0.05" IsSnapToTickEnabled="True" />
+                </DockPanel>
+
+                <DockPanel Margin="0,0,0,14">
+                    <TextBlock DockPanel.Dock="Left" Text="Hiệu ứng âm thanh (SFX)" Width="160" VerticalAlignment="Center" />
+                    <Slider Minimum="0" Maximum="1" Value="{Binding SettingsSfxVolume}" TickFrequency="0.05" IsSnapToTickEnabled="True" />
+                </DockPanel>
+
+                <CheckBox Content="Tắt toàn bộ âm thanh (Mute)" IsChecked="{Binding SettingsIsMuted}"
+                          Foreground="{StaticResource PrimaryTextBrush}" FontSize="13.5" Margin="0,0,0,10" />
+                <CheckBox Content="Chế độ Toàn màn hình (Fullscreen)" IsChecked="{Binding SettingsIsFullscreen}"
+                          Foreground="{StaticResource PrimaryTextBrush}" FontSize="13.5" Margin="0,0,0,22" />
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0" Content="✔ LƯU CÀI ĐẶT" Style="{StaticResource PrimaryGameButton}"
+                            Command="{Binding SaveSettingsCommand}" Height="44" />
+                    <Button Grid.Column="2" Content="Hủy" Style="{StaticResource SecondaryGameButton}"
+                            Command="{Binding CloseSettingsCommand}" Height="44" />
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

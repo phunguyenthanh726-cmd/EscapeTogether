@@ -1,0 +1,66 @@
+<UserControl x:Class="EscapeTogether.Client.Views.MatchHistoryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="{StaticResource BgDeepBrush}">
+        <Image Source="{Binding Converter={StaticResource AssetImg}, ConverterParameter=menu_bg.jpg}" Stretch="UniformToFill" Opacity="0.20" />
+        <Rectangle Fill="#D00D1117" />
+
+        <Grid Margin="42,30">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,20">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="↻ Tải Lại" Style="{StaticResource SecondaryGameButton}" Command="{Binding RefreshHistoryCommand}" Margin="0,0,10,0" />
+                    <Button Content="← Quay Lại" Style="{StaticResource SecondaryGameButton}" Command="{Binding NavigateToMainMenuCommand}" />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Text="LỊCH SỬ TRẬN ĐẤU (SQLITE DATABASE)" FontSize="24" FontWeight="Bold" />
+                    <TextBlock Text="{Binding CurrentUsername, StringFormat='Hồ sơ người chơi: {0}'}" FontSize="13" Foreground="{StaticResource PrimaryBrush}" />
+                </StackPanel>
+            </DockPanel>
+
+            <Border Grid.Row="1" Style="{StaticResource LabCard}" Padding="16">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding MatchHistory}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="#0C1118" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="16,12" Margin="0,0,0,10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="105" />
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="110" />
+                                            <ColumnDefinition Width="100" />
+                                            <ColumnDefinition Width="100" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Result, Converter={StaticResource ResultToText}}"
+                                                   Foreground="{Binding Result, Converter={StaticResource ResultToBrush}}"
+                                                   FontWeight="Bold" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding RoomCode, StringFormat='Phòng {0}'}"
+                                                   FontFamily="Consolas" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Text="{Binding YourRole, Converter={StaticResource RoleToText}}"
+                                                   Foreground="{StaticResource AccentCyanBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="3" Text="{Binding PartnerUsername, StringFormat='Đồng đội: {0}'}"
+                                                   Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="4" Text="{Binding DurationSeconds, Converter={StaticResource SecToClock}}"
+                                                   FontFamily="Consolas" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="5" Text="{Binding SolvedPuzzleCount, StringFormat='Giải: {0}/7'}"
+                                                   Foreground="{StaticResource PrimaryBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="6" Text="{Binding HintCount, StringFormat='Gợi ý: {0}'}"
+                                                   Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

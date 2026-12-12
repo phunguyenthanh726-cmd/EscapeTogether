@@ -1,0 +1,63 @@
+<Window x:Class="EscapeTogether.Client.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:EscapeTogether.Client.Views"
+        Title="Escape Together – The Forgotten Lab"
+        Width="1280"
+        Height="720"
+        MinWidth="1000"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgDeepBrush}">
+
+    <Grid>
+        <!-- Active Screen Views -->
+        <views:SplashView Visibility="{Binding IsSplashVisible, Converter={StaticResource BoolToVis}}" />
+        <views:LoginView Visibility="{Binding IsLoginVisible, Converter={StaticResource BoolToVis}}" />
+        <views:RegisterView Visibility="{Binding IsRegisterVisible, Converter={StaticResource BoolToVis}}" />
+        <views:MainMenuView Visibility="{Binding IsMainMenuVisible, Converter={StaticResource BoolToVis}}" />
+        <views:CreateRoomView Visibility="{Binding IsCreateRoomVisible, Converter={StaticResource BoolToVis}}" />
+        <views:JoinRoomView Visibility="{Binding IsJoinRoomVisible, Converter={StaticResource BoolToVis}}" />
+        <views:LobbyView Visibility="{Binding IsLobbyVisible, Converter={StaticResource BoolToVis}}" />
+        <views:GameplayView Visibility="{Binding IsGameplayVisible, Converter={StaticResource BoolToVis}}" />
+        <views:VictoryView Visibility="{Binding IsVictoryVisible, Converter={StaticResource BoolToVis}}" />
+        <views:DefeatView Visibility="{Binding IsDefeatVisible, Converter={StaticResource BoolToVis}}" />
+        <views:MatchHistoryView Visibility="{Binding IsHistoryVisible, Converter={StaticResource BoolToVis}}" />
+        <views:SettingsView Visibility="{Binding IsSettingsVisible, Converter={StaticResource BoolToVis}}" />
+        <views:HowToPlayView Visibility="{Binding IsHowToPlayVisible, Converter={StaticResource BoolToVis}}" />
+
+        <!-- Global Floating Toast Notification -->
+        <Border HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Margin="0,18,0,0"
+                MaxWidth="720"
+                Padding="20,11"
+                CornerRadius="9"
+                Background="#F0161B22"
+                BorderThickness="1.5"
+                IsHitTestVisible="False"
+                Visibility="{Binding ToastMessage, Converter={StaticResource StrToVis}}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentCyanBrush}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ToastSeverity}" Value="Success">
+                            <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding ToastSeverity}" Value="Warning">
+                            <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding ToastSeverity}" Value="Danger">
+                            <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <TextBlock Text="{Binding ToastMessage}"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource PrimaryTextBrush}" />
+        </Border>
+    </Grid>
+</Window>

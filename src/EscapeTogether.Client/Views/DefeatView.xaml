@@ -1,0 +1,47 @@
+<UserControl x:Class="EscapeTogether.Client.Views.DefeatView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="{StaticResource BgDeepBrush}">
+        <Image Source="{Binding Converter={StaticResource AssetImg}, ConverterParameter=defeat_bg.jpg}" Stretch="UniformToFill" Opacity="0.58" />
+        <Rectangle Fill="#B816080A" />
+
+        <Border Style="{StaticResource LabCard}" Width="560" HorizontalAlignment="Center" VerticalAlignment="Center"
+                BorderBrush="{StaticResource DangerBrush}" BorderThickness="2">
+            <StackPanel>
+                <TextBlock Text="{Binding DefeatHeadline}" FontSize="26" FontWeight="Bold"
+                           Foreground="{StaticResource DangerBrush}" HorizontalAlignment="Center" TextAlignment="Center" />
+                <TextBlock Text="{Binding LastGameEnded.Reason}" FontSize="14" Foreground="{StaticResource PrimaryTextBrush}"
+                           TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,22" />
+
+                <Border Background="#0B1117" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,0,22">
+                    <UniformGrid Columns="3">
+                        <StackPanel Margin="6" HorizontalAlignment="Center">
+                            <TextBlock Text="Thời lượng" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding LastGameEnded.DurationSeconds, Converter={StaticResource SecToClock}}" FontFamily="Consolas" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Margin="6" HorizontalAlignment="Center">
+                            <TextBlock Text="Câu đố đã giải" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding LastGameEnded.SolvedPuzzleCount, StringFormat='{}{0} / 7'}" FontSize="18" FontWeight="Bold" Foreground="{StaticResource WarningBrush}" HorizontalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Margin="6" HorizontalAlignment="Center">
+                            <TextBlock Text="Số gợi ý" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding LastGameEnded.HintCount}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </UniformGrid>
+                </Border>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0" Content="↺ Về Phòng Chờ Thử Lại" Style="{StaticResource WarningGameButton}"
+                            Command="{Binding ReturnToLobbyCommand}" IsEnabled="{Binding CanReturnToLobbyAfterEnd}" Height="44" />
+                    <Button Grid.Column="2" Content="Về Menu Chính" Style="{StaticResource SecondaryGameButton}"
+                            Command="{Binding LeaveRoomCommand}" Height="44" />
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

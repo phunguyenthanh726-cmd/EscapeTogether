@@ -1,0 +1,51 @@
+<UserControl x:Class="EscapeTogether.Client.Views.HowToPlayView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="{StaticResource BgDeepBrush}">
+        <Image Source="{Binding Converter={StaticResource AssetImg}, ConverterParameter=menu_bg.jpg}" Stretch="UniformToFill" Opacity="0.22" />
+        <Rectangle Fill="#CC0D1117" />
+
+        <Grid Margin="42,30">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,18">
+                <Button DockPanel.Dock="Right" Content="← Quay Lại Menu" Style="{StaticResource SecondaryGameButton}"
+                        Command="{Binding NavigateToMainMenuCommand}" />
+                <TextBlock Text="HƯỚNG DẪN CHƠI — ESCAPE TOGETHER: THE FORGOTTEN LAB" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" />
+            </DockPanel>
+
+            <Border Grid.Row="1" Style="{StaticResource LabCard}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="980">
+                        <TextBlock Text="1. Bối cảnh câu chuyện" FontSize="17" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,6" />
+                        <TextBlock Text="Hai bạn tỉnh dậy trong hai khu vực bị cô lập của một phòng thí nghiệm ngầm bị bỏ hoang sau sự cố phong tỏa khẩn cấp. Nguồn điện dự phòng sẽ tắt sau đúng 30 phút. Không ai có đủ manh mối để tự thoát ra — cả hai bắt buộc phải giao tiếp qua Chat thời gian thực để phối hợp giải 7 câu đố liên kết."
+                                   TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,16" />
+
+                        <TextBlock Text="2. Hai vai trò bất đối xứng (Asymmetric Co-op)" FontSize="17" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,6" />
+                        <TextBlock Text="• SCIENTIST (Khu A – Phòng Thí Nghiệm Sinh Học): Có sơ đồ điện dự phòng, chuỗi ký hiệu tủ mẫu, giá dung dịch, bàn tổng hợp hóa chất, dao động ký, màn hình nghiên cứu và két bí mật."
+                                   TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,4" />
+                        <TextBlock Text="• OPERATOR (Khu B – Phòng Điều Khiển An Ninh): Có hộp dụng cụ chứa cầu chì, tủ cầu dao điện, biển đồng lịch sử, bảng quy đổi ký hiệu, thiết bị an ninh, máy Radio khẩn cấp và máy hồ sơ sự cố."
+                                   TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,16" />
+
+                        <TextBlock Text="3. Cách điều khiển &amp; Tương tác" FontSize="17" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,6" />
+                        <TextBlock Text="• Nhấn vào các vùng sáng (Hotspot) trên hình phòng để đọc manh mối, thu thập vật phẩm hoặc mở bảng giải đố." TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,4" />
+                        <TextBlock Text="• Vật phẩm sau khi thu thập nằm ở Kho Đồ phía dưới. Nhấn 'Xem' để đọc mã bí mật (ví dụ Chip Alpha/Beta) hoặc 'Chọn dùng' rồi nhấn vào thiết bị cần lắp (hoặc nhấn trực tiếp nút Lắp vật phẩm trong hộp thoại thiết bị)." TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,4" />
+                        <TextBlock Text="• Hành động của người này có thể mở khóa thiết bị ở phòng của người kia (Cross-room events) và hiển thị ngay trong khung Chat bên phải." TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,4" />
+                        <TextBlock Text="• Nếu bị bí, nhấn nút 'Gợi ý' trên thanh HUD (mỗi câu đố có 3 cấp gợi ý tăng dần, số lần dùng sẽ được ghi nhận cuối trận)." TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,16" />
+
+                        <TextBlock Text="4. Mạch 7 Câu Đố &amp; Điều Kiện Chiến Thắng" FontSize="17" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,6" />
+                        <TextBlock Text="• Nhánh 1: Câu đố 1 (Giải Mã Ký Hiệu) → Câu đố 3 (Công Thức Dung Dịch) → Câu đố 5 (Tín Hiệu Radio) ⇒ Nhận Mảnh Alpha." TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,4" />
+                        <TextBlock Text="• Nhánh 2: Câu đố 2 (Khôi Phục Nguồn Điện) → Câu đố 4 (Mật Khẩu An Ninh) → Câu đố 6 (Thí Nghiệm Bí Mật) ⇒ Nhận Mảnh Beta." TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,4" />
+                        <TextBlock Text="• Đích cuối: Câu đố 7 (Thoát Hiểm Kép) — Cả hai phải trao đổi mã Alpha &amp; Beta cho nhau và CÙNG xác nhận chốt cửa ở cả hai phòng trước khi hết 30 phút!" TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,16" />
+
+                        <TextBlock Text="5. Chơi qua mạng LAN" FontSize="17" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}" Margin="0,0,0,6" />
+                        <TextBlock Text="Chạy EscapeTogether.Server trên máy chủ, xem địa chỉ IP LAN hiện ra trên cửa sổ Server, sau đó vào mục Cài Đặt trên cả hai máy Client để nhập IP đó cùng cổng 5500." TextWrapping="Wrap" FontSize="13.5" Foreground="{StaticResource SecondaryTextBrush}" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

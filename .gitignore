@@ -1,0 +1,33 @@
+# .NET / Visual Studio build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+TestResults/
+*.trx
+
+# Local NuGet packages folder (if used during offline/sandbox builds)
+.packages/
+NuGet.local.config
+
+# Runtime databases and local user settings
+*.db
+*.db-shm
+*.db-wal
+settings.json
+logs/
+
+# Release build outputs (keep release/README.md if present)
+release/publish/
+release/server/
+release/client/
+release/*.zip
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

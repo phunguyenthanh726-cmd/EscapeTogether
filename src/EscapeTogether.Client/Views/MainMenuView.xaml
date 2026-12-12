@@ -1,0 +1,73 @@
+<UserControl x:Class="EscapeTogether.Client.Views.MainMenuView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Background="{StaticResource BgDeepBrush}">
+        <Image Source="{Binding Converter={StaticResource AssetImg}, ConverterParameter=menu_bg.jpg}"
+               Stretch="UniformToFill" Opacity="0.55" />
+        <Rectangle>
+            <Rectangle.Fill>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#EE0D1117" Offset="0" />
+                    <GradientStop Color="#BB0D1117" Offset="0.48" />
+                    <GradientStop Color="#550D1117" Offset="1" />
+                </LinearGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+
+        <!-- Top Status Bar -->
+        <DockPanel VerticalAlignment="Top" Margin="32,22">
+            <Border DockPanel.Dock="Right" Background="{StaticResource SurfaceGlassBrush}"
+                    BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="14,8">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="👤 " Foreground="{StaticResource PrimaryBrush}" />
+                    <TextBlock Text="{Binding CurrentUsername}" FontWeight="Bold" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding ConnectionBadgeText}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+            <Button DockPanel.Dock="Right" Content="{Binding QuickMuteLabel}"
+                    Style="{StaticResource SecondaryGameButton}" Command="{Binding ToggleQuickMuteCommand}"
+                    Margin="0,0,10,0" Padding="12,7" FontSize="12" />
+            <Grid />
+        </DockPanel>
+
+        <!-- Left Game Menu Column -->
+        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Margin="72,0,0,0" Width="380">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                <Border Width="68" Height="68" CornerRadius="14" ClipToBounds="True"
+                        BorderBrush="{StaticResource PrimaryBrush}" BorderThickness="2" Margin="0,0,16,0">
+                    <Image Source="{Binding Converter={StaticResource AssetImg}, ConverterParameter=logo.jpg}" Stretch="UniformToFill" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="ESCAPE TOGETHER" FontSize="28" FontWeight="Bold" />
+                    <TextBlock Text="THE FORGOTTEN LAB" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}" />
+                </StackPanel>
+            </StackPanel>
+
+            <TextBlock Text="Two rooms. Two players. One way out."
+                       FontSize="13.5" FontStyle="Italic" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,26" />
+
+            <Button Content="✚  TẠO PHÒNG CHƠI (CREATE ROOM)" Style="{StaticResource PrimaryGameButton}"
+                    Command="{Binding NavigateToCreateRoomCommand}" Margin="0,0,0,10" Height="46" />
+            <Button Content="⇢  THAM GIA PHÒNG (JOIN ROOM)" Style="{StaticResource SecondaryGameButton}"
+                    Command="{Binding NavigateToJoinRoomCommand}" Margin="0,0,0,10" Height="44" />
+            <Button Content="📜  LỊCH SỬ TRẬN ĐẤU (GAME HISTORY)" Style="{StaticResource SecondaryGameButton}"
+                    Command="{Binding OpenHistoryCommand}" Margin="0,0,0,10" Height="44" />
+            <Button Content="❓  HƯỚNG DẪN CHƠI (HOW TO PLAY)" Style="{StaticResource SecondaryGameButton}"
+                    Command="{Binding NavigateToHowToPlayCommand}" Margin="0,0,0,10" Height="44" />
+            <Button Content="⚙  CÀI ĐẶT (SETTINGS)" Style="{StaticResource SecondaryGameButton}"
+                    Command="{Binding OpenSettingsCommand}" Margin="0,0,0,18" Height="44" />
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Content="Đăng Xuất" Style="{StaticResource WarningGameButton}"
+                        Command="{Binding LogoutCommand}" Height="40" />
+                <Button Grid.Column="2" Content="Thoát Game" Style="{StaticResource DangerGameButton}"
+                        Command="{Binding ExitGameCommand}" Height="40" />
+            </Grid>
+        </StackPanel>
+    </Grid>
+</UserControl>
